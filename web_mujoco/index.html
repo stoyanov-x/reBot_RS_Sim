@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Seeed-reBot RS-Sim</title>
+  <title>SO-ARM100-Sim</title>
   <script>
     // Select the launch surface before the shared simulator stylesheet can paint.
     const requestedScene = new URLSearchParams(location.search).get('variant');
@@ -95,20 +95,14 @@
     </section>
     <aside class="panel">
       <p class="eyebrow" data-i18n="panel.eyebrow">M5 Vision + Physics Demo</p>
-      <h1 data-i18n="panel.title">B601-RS-Sim</h1>
+      <h1 data-i18n="panel.title">SO-ARM100-Sim</h1>
       <p class="status" id="status">Starting…</p>
       <p class="hint" id="panel-hint" data-i18n="panel.hint">Hold and drag the TCP marker to move the tip; use Open/Close beside it for the gripper.</p>
       <div class="button-row">
         <label class="variant-picker">
           <span data-i18n="variant.label">Product configuration</span>
           <select id="model-variant" disabled class="variant-select" data-i18n-aria-label="variant.aria">
-            <option value="pingpong" data-i18n="variant.pingpong">Ping-pong bounce</option>
-            <option value="dual" data-i18n="variant.dual">Dual arm · Tabletop</option>
-            <option value="rail-tea" data-i18n="variant.railTea">Rail tea pouring</option>
-            <option value="stack" data-i18n="variant.stack">Block stacking</option>
-            <option value="arm" selected data-i18n="variant.arm">Arm only</option>
-            <option value="agv" data-i18n="variant.agv">AGV chassis</option>
-            <option value="agv-campus" data-i18n="variant.agvCampus">AGV · Campus streets</option>
+            <option value="arm" selected data-i18n="variant.arm">SO-ARM100 grasp cell</option>
           </select>
         </label>
         <button type="button" id="toggle-drag" data-i18n="btn.dragOn">Enable TCP drag</button>
@@ -152,7 +146,7 @@
           </article>
           <article class="camera-feed is-live" id="wrist-camera-feed">
             <div class="camera-feed-heading">
-              <span data-i18n="camera.wrist">D405 wrist camera · 30°</span>
+              <span data-i18n="camera.wrist">Wrist camera</span>
               <div class="camera-feed-actions">
                 <span class="camera-mode-badge">RGB</span>
                 <button type="button" class="camera-collapse" id="collapse-wrist-camera"

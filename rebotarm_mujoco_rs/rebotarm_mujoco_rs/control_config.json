@@ -1,13 +1,14 @@
 {
   "schemaVersion": 1,
-  "units": {"length":"m","angle":"rad","time":"s","torque":"N*m","force":"N"},
-  "jointLimits": [[-2.8,2.8],[0,3.14],[0,3.14],[-1.57,1.57],[-1.57,1.57],[-3.14,3.14]],
-  "arm": {"kp":[80,100,100,35,25,18],"kd":[8,10,10,4,3,2.5],"tauLimit":[36,36,36,14,14,14]},
+  "units": {"length": "m", "angle": "rad", "time": "s", "torque": "N*m", "force": "N"},
+  "_note": "SO-ARM100: 5 arm joints + jaw hinge (6 DoF total). Limits and forceranges are the menagerie so_arm100.xml values (STS3215, forcerange 3.5 N*m).",
+  "jointLimits": [[-1.92, 1.92], [-3.32, 0.174], [-0.174, 3.14], [-1.66, 1.66], [-2.79, 2.79]],
+  "arm": {"kp": [40, 55, 55, 25, 18], "kd": [4, 5, 5, 2.5, 1.8], "tauLimit": [3.5, 3.5, 3.5, 3.5, 3.5]},
   "gripperProfiles": {
-    "web": {"kp":300,"kd":40,"tauLimit":150},
-    "ros": {"kp":1800,"kd":18,"tauLimit":64},
-    "cooperation": {"kp":1800,"kd":18,"tauLimit":12,"closingRate":0.04,"openingRate":0.08,"preload":2,"maxPreload":4,"preloadRampSeconds":0.5,"preloadWidth":0.006}
+    "web": {"kp": 18, "kd": 1.8, "tauLimit": 1.5},
+    "ros": {"kp": 18, "kd": 1.8, "tauLimit": 1.5},
+    "cooperation": {"kp": 18, "kd": 1.8, "tauLimit": 1.2, "closingRate": 0.04, "openingRate": 0.08, "preload": 0.4, "maxPreload": 0.8, "preloadRampSeconds": 0.5, "preloadWidth": 0.25}
   },
-  "gripper": {"simulationOpen":0.05,"rosVisualOpen":0.05,"motorOpenRad":5},
-  "cooperation": {"maxVelocity":0.8,"maxAcceleration":2,"pathSampleRadians":0.025}
+  "gripper": {"openAngle": 1.2, "closedAngle": 0.0, "openTolerance": 0.05},
+  "cooperation": {"maxVelocity": 0.8, "maxAcceleration": 2, "pathSampleRadians": 0.025}
 }

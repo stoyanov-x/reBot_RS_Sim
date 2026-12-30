@@ -1,17 +1,23 @@
 import { CONTROL_CONFIG } from './control-config.js';
-export const ARM_JOINTS = [
-  { name: 'joint1', label: 'J1', min: -2.8, max: 2.8, home: 0, unit: 'rad', color: '#5ee0ff', column: 'left' },
-  { name: 'joint2', label: 'J2', min: 0, max: 3.14, home: 0, unit: 'rad', color: '#8fd7c1', column: 'left' },
-  { name: 'joint3', label: 'J3', min: 0, max: 3.14, home: 0, unit: 'rad', color: '#f5d76e', column: 'left' },
-  { name: 'joint4', label: 'J4', min: -1.57, max: 1.57, home: 0, unit: 'rad', color: '#ff9f5a', column: 'right' },
-  { name: 'joint5', label: 'J5', min: -1.57, max: 1.57, home: 0, unit: 'rad', color: '#ff7ab6', column: 'right' },
-  { name: 'joint6', label: 'J6', min: -3.14, max: 3.14, home: 0, unit: 'rad', color: '#7aa2ff', column: 'right' }
-].map((joint,index)=>({...joint,min:CONTROL_CONFIG.jointLimits[index][0],max:CONTROL_CONFIG.jointLimits[index][1]}));
 
+// SO-ARM100 (the AM-ARM200 geometry): five arm joints + one jaw hinge.
+// Limits come from the menagerie model (so_arm100.xml) and are mirrored in
+// control_config.json so the PD loop and the sliders share one source.
+export const ARM_JOINTS = [
+  { name: 'joint1', label: 'J1', home: 0, unit: 'rad', color: '#5ee0ff', column: 'left' },
+  { name: 'joint2', label: 'J2', home: -1.57, unit: 'rad', color: '#8fd7c1', column: 'left' },
+  { name: 'joint3', label: 'J3', home: 1.57, unit: 'rad', color: '#f5d76e', column: 'left' },
+  { name: 'joint4', label: 'J4', home: 1.57, unit: 'rad', color: '#ff9f5a', column: 'right' },
+  { name: 'joint5', label: 'J5', home: -1.57, unit: 'rad', color: '#ff7ab6', column: 'right' }
+].map((joint, index) => ({
+  ...joint,
+  min: CONTROL_CONFIG.jointLimits[index][0],
+  max: CONTROL_CONFIG.jointLimits[index][1]
+}));
+
+// The jaw is a hinge, not a parallel slide: joint7 is its angle in radians.
 export const GRIPPER_JOINTS = [
-  { name: 'joint7', label: '夹爪', min: 0, max: 0.05, home: 0, unit: 'm', color: '#d4b3ff', column: 'right' },
-  { name: 'joint_left', min: 0, max: 0.05, home: 0, unit: 'm', hidden: true },
-  { name: 'joint_right', min: 0, max: 0.05, home: 0, unit: 'm', hidden: true }
+  { name: 'joint7', label: 'gripper', min: 0, max: 1.75, home: 0, unit: 'rad', color: '#d4b3ff', column: 'right' }
 ];
 
 export function bindJoints(mujoco, model, prefix = '') {
@@ -47,13 +53,6 @@ export function applyKinematicPose(mujoco, model, data, joints, pose) {
     const value = Math.min(joint.max, Math.max(joint.min, pose[joint.name]));
     data.qpos[joint.qposadr] = value;
   });
-  const gripper = pose.joint7;
-  if (Number.isFinite(gripper)) {
-    const width = Math.min(0.05, Math.max(0, gripper));
-    data.qpos[joints.byName.joint7.qposadr] = width;
-    data.qpos[joints.byName.joint_left.qposadr] = width;
-    data.qpos[joints.byName.joint_right.qposadr] = width;
-  }
   mujoco.mj_forward(model, data);
 }
 

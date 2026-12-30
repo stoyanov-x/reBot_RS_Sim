@@ -5,7 +5,7 @@ import {unpackStl} from './stl-transfer.js';
 import { compileRemoteWasm,initializeCompiledWasm } from './wasm-loader.js';
 
 const MODEL_DIR = `${import.meta.env.BASE_URL}models`;
-const DEFAULT_SCENE_XML = 'rs_grasp_scene.xml';
+const DEFAULT_SCENE_XML = 'so100_grasp_scene.xml';
 const DOWNLOAD_CONCURRENCY = 6;
 const MAX_BUFFERED_MESH_BYTES = 16 * 1024 * 1024;
 const MODEL_VERSIONS = typeof __MODEL_VERSIONS__ === 'undefined' ? {} : __MODEL_VERSIONS__;

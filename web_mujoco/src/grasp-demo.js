@@ -3,25 +3,28 @@ import { graspOrientation, planGraspDescent, planGraspPlacement } from './grasp-
 import { MAX_GRASP_FRAME_AGE_MS, validateGraspReobservation } from './grasp-reobservation.js';
 import { motionBlend } from './motion-safety.js';
 
+// SO-ARM100 has five arm joints, so the demo uses the position-only IK path
+// (moveStep) rather than the 6-DoF pose planner: no graspYawPeriod here.
 export const VISION_TARGETS = [
-  { id: 'red', body: 'red_cube', labelKey: 'vision.red', color: '#ef5260', graspYawPeriod: Math.PI / 2 },
-  { id: 'blue', body: 'blue_block', labelKey: 'vision.blue', color: '#45aef2', graspYawPeriod: Math.PI },
-  { id: 'yellow', body: 'yellow_cylinder', labelKey: 'vision.yellow', color: '#e6d957', graspYawPeriod: 0 }
+  { id: 'red', body: 'red_cube', labelKey: 'vision.red', color: '#ef5260' },
+  { id: 'blue', body: 'blue_block', labelKey: 'vision.blue', color: '#45aef2' },
+  { id: 'yellow', body: 'yellow_cylinder', labelKey: 'vision.yellow', color: '#e6d957' }
 ];
 
 export const STORAGE_ZONES = {
-  red: { x: 0.49, y: -0.16, z: 0.1225 },
-  blue: { x: 0.49, y: 0.00, z: 0.119 },
-  yellow: { x: 0.49, y: 0.16, z: 0.126 }
+  red: { x: 0.30, y: -0.13, z: 0.0225 },
+  blue: { x: 0.30, y: 0.00, z: 0.019 },
+  yellow: { x: 0.30, y: 0.13, z: 0.026 }
 };
 
 export const STACK_TARGETS = {
-  blue: { x: 0.30, y: 0.30, z: 0.119 },
-  red: { x: 0.30, y: 0.30, z: 0.1605 },
-  yellow: { x: 0.30, y: 0.294, z: 0.209 }
+  blue: { x: 0.20, y: 0.18, z: 0.019 },
+  red: { x: 0.20, y: 0.18, z: 0.0605 },
+  yellow: { x: 0.20, y: 0.176, z: 0.109 }
 };
 
-const OPEN_WIDTH = 0.046;
+// The SO-ARM100 jaw is a hinge: open is an angle, closed is 0 rad.
+const OPEN_WIDTH = 0.5;
 const MOVE_TIMEOUT = 4.5;
 const GRASP_ROTATION_TOLERANCE = 0.12;
 const PLACE_PRESS_DEPTH = 0.0005;
@@ -32,20 +35,18 @@ const MAX_PLACEMENT_SPEED = 0.035;
 const STACK_RETREAT_CLEARANCE = 0.12;
 const STACK_DEPART_OFFSET = { x: -0.05, y: -0.08 };
 const STACK_READY_POSE = {
-  joint1: 0,
-  joint2: 0.5515,
-  joint3: 0.2688,
-  joint4: 0.3229,
-  joint5: 0.0471,
-  joint6: 0
+  joint1: 0.5736,
+  joint2: -1.8674,
+  joint3: 1.5485,
+  joint4: 1.66,
+  joint5: 0.1376
 };
 const GRASP_REST_POSE = {
   joint1: 0,
-  joint2: 0.65,
-  joint3: 0.45,
-  joint4: 0.55,
-  joint5: 0,
-  joint6: 0
+  joint2: -1.7773,
+  joint3: 1.4586,
+  joint4: 1.66,
+  joint5: 0.0967
 };
 const REST_JOINT_SPEED = 1.6;
 const PREGRASP_PREPARE_TIMEOUT = 2.4;
@@ -53,15 +54,15 @@ const PREGRASP_ALIGN_TIMEOUT = 2.2;
 const PREGRASP_JOINT_TOLERANCE = 0.055;
 const CAMERA_FACING_POSE = {
   ...STACK_READY_POSE,
-  joint4: 0.80
+  joint4: 1.4
 };
 const REACTION_CENTER_TIMEOUT = 1.8;
 const REACTION_JOINT_TOLERANCE = 0.07;
-const REACTION_GRIP_TOLERANCE = 0.006;
+const REACTION_GRIP_TOLERANCE = 0.05;
 const STACK_CENTER_TIMEOUT = 1.4;
 const HAPPY_REACTION = [
-  { hold: 0.48, timeout: 1.00, offset: { joint6: -0.55 } },
-  { hold: 0.48, timeout: 1.00, offset: { joint6: 0.55 } },
+  { hold: 0.48, timeout: 1.00, offset: { joint5: -0.55 } },
+  { hold: 0.48, timeout: 1.00, offset: { joint5: 0.55 } },
   { hold: 0.35, timeout: 0.85, offset: {} },
   { hold: 0.65, timeout: 1.15, offset: { joint5: 0.36 } },
   { hold: 0.40, timeout: 1.00, offset: {}, grip: 0 },
@@ -253,7 +254,7 @@ export function createGraspDemo({
   function targetJoint1For(point, current) {
     const relativeX = point.x - (workspaceOffset.x || 0);
     const relativeY = point.y - (workspaceOffset.y || 0);
-    const desired = -Math.atan2(relativeY, relativeX);
+    const desired = Math.atan2(relativeY, relativeX);
     return closestJointAngle(desired, current, joints.byName.joint1);
   }
 
@@ -518,7 +519,7 @@ export function createGraspDemo({
       observer.x - (workspaceOffset.x || 0)
     );
     const joint = joints.byName.joint1;
-    pose.joint1 = Math.min(joint.max, Math.max(joint.min, -azimuth));
+    pose.joint1 = Math.min(joint.max, Math.max(joint.min, azimuth));
     return pose;
   }
 
@@ -657,7 +658,7 @@ export function createGraspDemo({
       }
     } else if (stage === 'opening') {
       const width = data.qpos[joints.byName.joint7.qposadr];
-      if ((width > OPEN_WIDTH - 0.006 && elapsed > 0.18) || elapsed > 1.1) {
+      if ((width > OPEN_WIDTH - 0.05 && elapsed > 0.18) || elapsed > 1.1) {
         if (pickupObservation) {
           // Stop short of the object so the overhead camera can see its top.
           const relativeX = objectStart.x - (workspaceOffset.x || 0);
@@ -750,7 +751,7 @@ export function createGraspDemo({
       } else if (elapsed > (placementPlan?.descent.duration || 0) + MOVE_TIMEOUT) fail('place-timeout');
     } else if (stage === 'release') {
       const width = data.qpos[joints.byName.joint7.qposadr];
-      const gripperIsClear = width > OPEN_WIDTH - 0.008;
+      const gripperIsClear = width > OPEN_WIDTH - 0.06;
       if ((elapsed > 0.35 && gripperIsClear) || elapsed > 1.1) {
         enter('retreat', verticalRetreatTarget());
       }
