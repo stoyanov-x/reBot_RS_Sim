@@ -11,14 +11,13 @@ This fork of `Yang-Ci/reBot_RS_Sim` retargets the browser MuJoCo simulator
 | model | added `rebotarm_mujoco_rs/models/so_arm100.xml` (from `mujoco_menagerie/trs_so_arm100`, Apache-2.0) and `so100_grasp_scene.xml`; SO STLs copied into `models/meshes/` |
 | naming | menagerie bodies/joints renamed into the app's vocabulary: `Base→base_link`, `Rotation_Pitch→link1`, `Upper_Arm→link2`, `Lower_Arm→link3`, `Wrist_Pitch_Roll→link4`, `Fixed_Jaw→gripper_left`, `Moving_Jaw→gripper_right`; joints `Rotation…Wrist_Roll → joint1…joint5`, `Jaw → joint7` |
 | actuators | menagerie `<position>` servos replaced by `<motor name="jointN_motor">` (ctrlrange 3.5 N·m, jaw 1.5) so the app's PD loop drives it unchanged |
-| TCP | added a massless `gripper_end` body at the jaw (local `0 -0.0866 0.014`) so `tcp-ik`/`grasp-demo` find the end effector |
+| TCP | added a massless `gripper_end` body at the jaw (local `0 -0.0866 0`) so `tcp-ik`/`grasp-demo` find the end effector; the z offset is centred in the jaw span |
 | camera | added `wrist_rgb` on `gripper_left` looking down at the jaws; `overhead_rgb` moved to `(0.23, 0, 0.62)` for the smaller cell |
 | mount | `base_link` carries `quat="0.70710678 0 0 0.70710678"` so the arm faces +X like the original scene |
-| scene | table top at z=0 (the arm base plane), 0.30×0.54 m; three objects (red 45 mm cube, blue block, yellow cylinder) with yaw set to face the radial approach; storage zones at x=0.30 |
-| kinematics | `ARM_JOINTS` is five joints, `GRIPPER_JOINTS` is the jaw only (no `joint_left`/`joint_right`) |
+| scene | table top at z=0 (the arm base plane), 0.30×0.54 m; three objects sized for the pincher (20×20×32 box, 22×14×32 block, 16×32 cylinder); storage zones at x=0.30 |
+| kinematics | `ARM_JOINTS` is five joints, `GRIPPER_JOINTS` is the jaw only (no `joint_left`/`joint_right`); jaw min is −0.174 so the hinge can pinch past its 18 mm "closed" gap |
 | control config | limits, kp/kd/tauLimit for 5 joints + jaw profile |
-| grasp demo | storage/stack targets, rest/ready poses and the yaw sign re-tuned (`atan2(y,x)`, not `-atan2`); `OPEN_WIDTH` is now a jaw angle; the 6-DoF pose planner is bypassed (`graspYawPeriod` removed) because the SO arm has no 6th joint |
-| branding | title, h1, i18n strings (en/zh/ja): "SO-ARM100-Sim"; the RS variant picker reduced to one scene |
+| grasp demo | `OPEN_WIDTH`/`CLOSE_WIDTH` are jaw angles; the descent uses a two-phase wrist-down pose solve (reorient above the object, then drop); lift/transfer/place use a 3-joint carry IK that keeps the fingers pointing down; the grasp target is shifted so the fixed finger clears the object and the moving finger presses it shut |
 
 ## Removed
 
@@ -28,12 +27,11 @@ in `src/` but are no longer reachable from the UI.
 
 ## Known open item
 
-The **one-click grasp demo** still fails at the descent: with the jaws open
-(0.5 rad ≈ 52 mm gap) the fixed finger lands on the top face of the 45 mm cube
-(TCP stalls at z≈0.064 with contact). The manual sim (sliders, TCP drag, both
-camera feeds, object editing) works. Next step: align the jaw to a cube face
-after the approach (the SO arm can do it with joint1 + wrist roll, since the
-5-DoF arm has yaw redundancy) or widen the opening past the cube diagonal.
+**Put away** (one-click grasp) completes for all three objects. **Stack** works
+but is intermittent: the SO-ARM100 jaw is an asymmetric hinge (the fixed finger
+sits 9 mm off the TCP) with an 18 mm minimum opening, so the pinch on a 20 mm
+box is marginal over the long carry from the red object to the stack target.
+The manual sim (sliders, TCP drag, both camera feeds, object editing) works.
 
 ## Run
 

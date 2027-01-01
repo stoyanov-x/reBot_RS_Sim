@@ -11,4 +11,5 @@ npm run dev      # http://127.0.0.1:5173/
 - `so100_grasp_scene.xml` — table, three objects, storage zones, overhead and
   wrist cameras.
 - Joint panel, TCP drag, camera feeds and object editing are live.
-- The one-click grasp demo is ported but not yet completing (see FORK.md).
+- Put away (one-click grasp) completes for all three objects; Stack works but
+  is intermittent (see FORK.md).
