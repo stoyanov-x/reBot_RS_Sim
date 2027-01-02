@@ -3,16 +3,18 @@ import { ARM_JOINTS } from './kinematics.js';
 import { motionBlend } from './motion-safety.js';
 import { createPosePlanner } from './pose-ik.js';
 
-const FINAL_DESCENT = 0.025;
+const FINAL_DESCENT = 0.06;
 const SAMPLE_SPACING = 0.008;
 const MAX_POSITION_ERROR = 0.003;
 const MAX_ROTATION_ERROR = 0.06;
 const MAX_SAMPLE_JUMP = 0.35;
-const MAX_JOINT_SPEED = 1.6;
+const MAX_JOINT_SPEED = 0.7;
 const VISUAL_PLACEMENT_MARGIN = 0.008;
 const Z_AXIS = new Vector3(0, 0, 1);
-const Y_AXIS = new Vector3(0, 1, 0);
-const DOWN = new Quaternion().setFromAxisAngle(Y_AXIS, Math.PI / 2);
+const X_AXIS = new Vector3(1, 0, 0);
+// The AM-ARM200 fingers point along the gripper's -Y, so rotating the TCP about
+// the world +X axis by +90 deg points them straight down (-Z).
+const DOWN = new Quaternion().setFromAxisAngle(X_AXIS, Math.PI / 2);
 
 export function graspOrientation(data, bodyId) {
   const [w, x, y, z] = data.xquat.subarray(bodyId * 4, bodyId * 4 + 4);
@@ -51,6 +53,14 @@ function motion(waypoints) {
 function solvePose(planner, position, rotation, seed) {
   const result = planner.solve(position, rotation, seed);
   return result && result.positionError <= MAX_POSITION_ERROR && result.rotationError <= MAX_ROTATION_ERROR
+    ? result.angles : null;
+}
+
+// The drop is a feasibility pre-check only: the actual placement re-solves with
+// the live object position. Tolerate a looser solution near the workspace edge.
+function solvePoseRelaxed(planner, position, rotation, seed) {
+  const result = planner.solve(position, rotation, seed);
+  return result && result.positionError <= 0.025 && result.rotationError <= 0.18
     ? result.angles : null;
 }
 
@@ -110,9 +120,9 @@ export function planGraspDescent({ mujoco, model, data, joints, ik, startAngles,
       // Keep the object upright when placing it: the pickup and drop wrist
       // poses differ by yaw only. Check the destination before committing.
       const dropOrientation = bearingChange.clone().multiply(orientation);
-      const dropAngles = solvePose(planner, [drop.x, drop.y, dropZ], dropOrientation, startAngles);
+      const dropAngles = solvePoseRelaxed(planner, [drop.x, drop.y, dropZ], dropOrientation, startAngles);
       if (!dropAngles) continue;
-      const dropSeed = solvePose(planner, [drop.x, drop.y, dropZ + FINAL_DESCENT], dropOrientation, dropAngles);
+      const dropSeed = solvePoseRelaxed(planner, [drop.x, drop.y, dropZ + FINAL_DESCENT], dropOrientation, dropAngles);
       if (!dropSeed) continue;
       if (observation && period) {
         // Boxes use a fixed face alignment, so leave reach margin for a
@@ -120,7 +130,7 @@ export function planGraspDescent({ mujoco, model, data, joints, ik, startAngles,
         const margin = VISUAL_PLACEMENT_MARGIN;
         const farther = [drop.x + margin * Math.cos(dropBearing), drop.y + margin * Math.sin(dropBearing),
           dropZ + FINAL_DESCENT + margin];
-        if (!solvePose(planner, farther, dropOrientation, dropSeed)) continue;
+        if (!solvePoseRelaxed(planner, farther, dropOrientation, dropSeed)) continue;
       }
       const plan = descentPath(planner, start, target, initialOrientation, orientation, startAngles);
       if (plan) return { ...plan, dropOrientation, dropSeed };

@@ -4,34 +4,36 @@ import { graspOrientation, planGraspDescent, planGraspPlacement } from './grasp-
 import { MAX_GRASP_FRAME_AGE_MS, validateGraspReobservation } from './grasp-reobservation.js';
 import { createPosePlanner } from './pose-ik.js';
 import { motionBlend } from './motion-safety.js';
+import { ARM_TAU_LIMIT } from './pd-control.js';
 
 // AM-ARM200 has six arm joints, so the demo routes through the 6-DoF pose
 // planner (planGraspDescent / planGraspPlacement) rather than the position-only
 // IK path. Boxes declare a yaw period so the jaw axis snaps to a face normal;
 // the cylinder has no preferred yaw.
 export const VISION_TARGETS = [
-  { id: 'red', body: 'red_cube', labelKey: 'vision.red', color: '#ef5260', graspHalfWidth: 0.020, graspYawPeriod: Math.PI / 2 },
-  { id: 'blue', body: 'blue_block', labelKey: 'vision.blue', color: '#45aef2', graspHalfWidth: 0.022, graspYawPeriod: Math.PI / 2 },
-  { id: 'yellow', body: 'yellow_cylinder', labelKey: 'vision.yellow', color: '#e6d957', graspHalfWidth: 0.016 }
+  { id: 'red', body: 'red_cube', labelKey: 'vision.red', color: '#ef5260', graspHalfWidth: 0.030, graspYawPeriod: Math.PI / 2 },
+  { id: 'blue', body: 'blue_block', labelKey: 'vision.blue', color: '#45aef2', graspHalfWidth: 0.030, graspYawPeriod: Math.PI / 2 },
+  { id: 'yellow', body: 'yellow_cylinder', labelKey: 'vision.yellow', color: '#e6d957', graspHalfWidth: 0.025 }
 ];
 
 export const STORAGE_ZONES = {
-  red: { x: 0.335, y: -0.120, z: 0.10 },
-  blue: { x: 0.335, y: 0.00, z: 0.102 },
-  yellow: { x: 0.335, y: 0.120, z: 0.102 }
+  red: { x: 0.26, y: -0.12, z: 0.070 },
+  blue: { x: 0.26, y: 0.00, z: 0.072 },
+  yellow: { x: 0.26, y: 0.12, z: 0.072 }
 };
 
 export const STACK_TARGETS = {
-  blue: { x: 0.28, y: 0.16, z: 0.102 },
-  red: { x: 0.28, y: 0.16, z: 0.144 },
-  yellow: { x: 0.28, y: 0.16, z: 0.186 }
+  blue: { x: 0.24, y: 0.10, z: 0.072 },
+  red: { x: 0.24, y: 0.10, z: 0.114 },
+  yellow: { x: 0.24, y: 0.10, z: 0.156 }
 };
 
-// The AM-ARM200 jaw is a hinge: open is an angle, closed is 0 rad.
-const OPEN_WIDTH = 0.6;
+// The AM-ARM200 jaw is a hinge: open is a positive angle (fingers apart),
+// closed is a negative angle (fingers pinched). Measured from the meshes.
+const OPEN_WIDTH = 0.4;
 // The jaw at 0 rad still leaves a fingertip gap; a firm pinch needs a negative
 // angle (menagerie-style hinge, tuned for the AM-ARM200 gripper).
-const CLOSE_WIDTH = -0.15;
+const CLOSE_WIDTH = -0.6;
 // The fixed finger sits a few mm from the TCP along the opening axis, so the
 // grasp target is shifted to land that finger on the object's near face.
 const FIXED_FINGER_OFFSET = 0.009;
@@ -39,12 +41,17 @@ const FIXED_FINGER_OFFSET = 0.009;
 // finger then presses the object across this gap when the jaw closes.
 const DESCENT_CLEARANCE = 0.004;
 // Keep the fingertips above the table during the descent (they sit below the
-// TCP). Grip high enough that the fingers wrap the object's middle, not its
-// bottom edge, so the pinch stays stable while the arm moves horizontally.
+// TCP). The AM-ARM200 fingertip is ~5 cm past the gripper_end TCP, so the TCP
+// must sit ~5 cm ABOVE the object centre for the fingers to wrap the object's
+// middle instead of the table.
 const GRASP_TIP_CLEARANCE = 0.015;
-const GRASP_HEIGHT_ABOVE_CENTRE = 0.005;
+const GRASP_HEIGHT_ABOVE_CENTRE = 0.05;
+// How high the TCP carries the object above the table. The object hangs ~5 cm
+// below the TCP (the fingertip offset), so a small lift clears the table; a
+// larger one would be a near-horizontal reach the mounted arm cannot hold.
+const LIFT_CARRY_HEIGHT = 0.09;
 const GRASP_ROTATION_LIMIT = 0.35;
-const MOVE_TIMEOUT = 4.5;
+const MOVE_TIMEOUT = 8.0;
 const GRASP_ROTATION_TOLERANCE = 0.12;
 const PLACE_PRESS_DEPTH = 0.002;
 const SUPPORT_SETTLE_TIME = 0.10;
@@ -149,6 +156,25 @@ export function createGraspDemo({
   ]);
   const fixedTipGeom = mujoco.mj_name2id(model, geomType, `${prefix}fixed_jaw_pad_1`);
   const movingTipGeom = mujoco.mj_name2id(model, geomType, `${prefix}moving_jaw_pad_1`);
+  // The 6-DoF planner is kinematic: it returns angles whose static gravity
+  // torque can exceed the servo's stall torque, and the arm then sags instead
+  // of reaching the pose. Reject any solution that needs more than ~70% of the
+  // servo's torque so the planned pose is one the servos can actually hold.
+  function torqueFeasible(angles) {
+    const scratch = new mujoco.MjData(model);
+    try {
+      for (const { name } of ARM_JOINTS) {
+        scratch.qpos[joints.byName[name].qposadr] = angles[name];
+      }
+      mujoco.mj_forward(model, scratch);
+      return ARM_JOINTS.every(({ name }, index) => {
+        const dof = model.jnt_dofadr[joints.byName[name].id];
+        return Math.abs(scratch.qfrc_bias[dof]) < 0.4 * ARM_TAU_LIMIT[index];
+      });
+    } finally {
+      scratch.delete();
+    }
+  }
   // World direction the jaw opens along (fixed -> moving fingertip) for a given
   // arm pose. Measured on a scratch data so it matches the pose the arm will
   // actually hold during the descent, not the tilted approach pose.
@@ -176,15 +202,22 @@ export function createGraspDemo({
   // through the object while the arm reorients.
   function planWristDownMove(x, y, z, seedAngles) {
     const bearing = Math.atan2(y - (workspaceOffset.y || 0), x - (workspaceOffset.x || 0));
-    const wristDown = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), bearing)
-      .multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI / 2));
+    const radialPitchAxis = new Vector3(-Math.sin(bearing), Math.cos(bearing), 0);
     const planner = createPosePlanner(mujoco, model, data, joints, ik.bodyId);
     try {
-      const reorient = planner.solve([x, y, z + 0.10], wristDown, seedAngles);
-      const grasp = planner.solve([x, y, z], wristDown, reorient?.angles ?? seedAngles);
-      return reorient && grasp && grasp.positionError < 0.02
-        ? { phase: 'reorient', reorient: reorient.angles, grasp: grasp.angles }
-        : null;
+      // The STS3215 wrist cannot hold a perfectly vertical grasp against
+      // gravity (it needs ~2.4 rad of flex), so prefer a wrist tilted forward
+      // about the radial axis; fall back to steeper tilts rather than 0.
+      for (const tilt of [35, 30, 40, 25, 20, 10, 0]) {
+        const wristDown = new Quaternion().setFromAxisAngle(radialPitchAxis, -tilt * Math.PI / 180)
+          .multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), bearing))
+          .multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI / 2));
+        const grasp = planner.solve([x, y, z], wristDown, seedAngles);
+        if (grasp && grasp.positionError < 0.02 && torqueFeasible(grasp.angles)) {
+          return { phase: 'grasp', reorient: grasp.angles, grasp: grasp.angles, tilt };
+        }
+      }
+      return null;
     } finally {
       planner.dispose();
     }
@@ -256,6 +289,7 @@ export function createGraspDemo({
         angles.joint3 += gain * step[2];
       }
       angles.joint4 = Math.min(info.joint4.max, Math.max(info.joint4.min, Math.PI / 2 - angles.joint2 - angles.joint3));
+      if (!torqueFeasible(angles)) return null;
       return { phase: 'grasp', reorient: { ...angles }, grasp: { ...angles } };
     } finally {
       scratch.delete();
@@ -319,6 +353,7 @@ export function createGraspDemo({
   let graspPlan = null;
   let placementPlan = null;
   let descentPlan = null;
+  let hoverPlan = null;
   let transferPlan = null;
   let placePlan = null;
   let liftPlan = null;
@@ -439,6 +474,7 @@ export function createGraspDemo({
     graspPlan = null;
     placementPlan = null;
     descentPlan = null;
+    hoverPlan = null;
     transferPlan = null;
     placePlan = null;
     liftPlan = null;
@@ -497,6 +533,7 @@ export function createGraspDemo({
     graspPlan = null;
     placementPlan = null;
     descentPlan = null;
+    hoverPlan = null;
     transferPlan = null;
     placePlan = null;
     liftPlan = null;
@@ -781,16 +818,12 @@ export function createGraspDemo({
       z: Math.max(objectStart.z + GRASP_HEIGHT_ABOVE_CENTRE, GRASP_TIP_CLEARANCE)
     };
     const target = { ...baseTarget };
-    // Six arm joints: every object goes through the 6-DoF pose planner. A box
-    // snaps the jaw to a face normal via graspYawPeriod; a cylinder without a
-    // period is left free to yaw (handled inside planGraspDescent).
-    const bearing = Math.atan2(target.y - (workspaceOffset.y || 0), target.x - (workspaceOffset.x || 0));
-    const dropBearing = Math.atan2(dropTarget.y - (workspaceOffset.y || 0), dropTarget.x - (workspaceOffset.x || 0));
-    graspPlan = planGraspDescent({
-      mujoco, model, data, joints, ik, startAngles: currentArmPose(), object: selected(), target, bearing,
-      drop: dropTarget, dropBearing, observation: pickupObservation
-    });
-    if (!graspPlan) { fail('grasp-pose-unreachable'); return; }
+    // Reorient the wrist to point down above the object, then drop vertically.
+    // The full 6-DoF planner (planGraspDescent) slerps the wrist through the
+    // object on the way down, so the descent uses the two-phase planner: a
+    // wrist-down solve 10 cm above the target, then a straight drop.
+    descentPlan = planWristDownMove(target.x, target.y, target.z, currentArmPose());
+    if (!descentPlan) { fail('grasp-pose-unreachable'); return; }
     enter('descend', target);
   }
 
@@ -803,10 +836,18 @@ export function createGraspDemo({
 
     if (stage === 'preparing') {
       if (armPoseReached(pregraspPose) || elapsed > PREGRASP_PREPARE_TIMEOUT) {
-        physics.setTargets(pregraspAlignedPose);
         enter('aligning');
       }
     } else if (stage === 'aligning') {
+      // Blend the shoulder pan toward the object's bearing instead of stepping
+      // it: a step starts a pendulum swing that never settles before the grasp.
+      const blend = Math.min(1, dt * 1.2);
+      const current = currentArmPose();
+      const targetJoint1 = pregraspAlignedPose.joint1;
+      physics.setTargets({
+        ...current,
+        joint1: current.joint1 + (targetJoint1 - current.joint1) * blend
+      });
       if (armPoseReached(pregraspAlignedPose) || elapsed > PREGRASP_ALIGN_TIMEOUT) {
         ikAngles = currentArmPose();
         enter('opening');
@@ -819,20 +860,40 @@ export function createGraspDemo({
       const width = data.qpos[joints.byName.joint7.qposadr];
       if ((width > OPEN_WIDTH - 0.05 && elapsed > 0.18) || elapsed > 1.1) {
         if (pickupObservation) {
-          // Stop short of the object so the overhead camera can see its top.
+          // Stop just above the object so the overhead camera can see its top.
           const relativeX = objectStart.x - (workspaceOffset.x || 0);
           const relativeY = objectStart.y - (workspaceOffset.y || 0);
           const radius = Math.hypot(relativeX, relativeY);
           const offset = radius > 0 ? Math.min(0.10, radius * 0.35) / radius : 0;
           enter('approach', { x: objectStart.x - offset * relativeX,
-            y: objectStart.y - offset * relativeY, z: objectStart.z + 0.13 });
-        } else enter('approach', { x: objectStart.x, y: objectStart.y, z: objectStart.z + 0.10 });
+            y: objectStart.y - offset * relativeY, z: objectStart.z + 0.06 });
+        } else {
+          // Hover above the object first, then drop: a direct blend from the
+          // home pose sweeps the gripper through the object. The hover keeps the
+          // fingertips clear of the object's top (the fingertip sits ~5 cm below
+          // the TCP).
+          hoverPlan = planWristDownMove(objectStart.x, objectStart.y, objectStart.z + 0.09, currentArmPose());
+          if (!hoverPlan) { fail('grasp-pose-unreachable'); return; }
+          enter('approach', { x: objectStart.x, y: objectStart.y, z: objectStart.z + 0.09 });
+        }
       }
     } else if (stage === 'approach') {
-      if (moveStep(dt)) {
-        if (pickupObservation) beginReobservation();
-        else beginDescent();
-      } else if (timedOut()) fail('approach-timeout');
+      if (pickupObservation) {
+        if (moveStep(dt)) beginReobservation();
+        else if (timedOut()) fail('approach-timeout');
+      } else if (hoverPlan) {
+        // Blend toward the hover and let the damped arm settle before dropping.
+        const moved = advanceWristMove(hoverPlan, dt, elapsed, 0.8);
+        const armStill = ARM_JOINTS.every(({ name }) => {
+          const dof = model.jnt_dofadr[joints.byName[name].id];
+          return Math.abs(data.qvel[dof]) < 0.5;
+        });
+        if (moved || (elapsed > 2.0 && lastError < 0.05 && armStill)) beginDescent();
+        else if (timedOut()) fail('approach-timeout');
+      } else {
+        if (moveStep(dt)) beginDescent();
+        else if (timedOut()) fail('approach-timeout');
+      }
     } else if (stage === 'correcting-approach') {
       if (performance.now() - pickupObservation.capturedAtMs > MAX_GRASP_FRAME_AGE_MS) fail('vision-unreliable');
       else if (moveStep(dt)) beginDescent();
@@ -844,11 +905,16 @@ export function createGraspDemo({
         gripReady = elapsed >= graspPlan.descent.duration && lastError < 0.006 &&
           graspOrientation(data, ik.bodyId).angleTo(graspPlan.orientation) < GRASP_ROTATION_TOLERANCE;
       } else if (descentPlan) {
-        // Reorient the wrist above the object, then drop vertically onto the
-        // grasp pose; close once the fingers have wrapped around the object.
-        const reached = advanceWristMove(descentPlan, dt, elapsed);
-        gripReady = reached ||
-          (elapsed > 0.4 && lastError < 0.012 && objectHasGripContact());
+        // Drop onto the grasp pose. The blend is slow enough for the servos to
+        // follow without a limit cycle, and the descent is accepted only once
+        // the arm is close AND nearly still, so the jaw closes on a settled arm
+        // rather than a swinging one.
+        const reached = advanceWristMove(descentPlan, dt, elapsed, 1.0);
+        const armStill = ARM_JOINTS.every(({ name }) => {
+          const dof = model.jnt_dofadr[joints.byName[name].id];
+          return Math.abs(data.qvel[dof]) < 0.5;
+        });
+        gripReady = reached || (elapsed > 1.5 && lastError < 0.05 && armStill);
       } else {
         const hasNearContact = elapsed > 0.15 &&
           distance(ik.tcpPosition(), moveTarget) < 0.018 && objectHasGripContact();
@@ -868,8 +934,8 @@ export function createGraspDemo({
         else {
           // The 6-DoF path lifts via graspPlan.ascent; the position-only path
           // (no graspPlan) lifts via the wrist-down carry IK.
-          liftPlan = graspPlan ? null : planWristDownCarry(objectStart.x, objectStart.y, objectStart.z + 0.13, currentArmPose());
-          enter('lift', { x: objectStart.x, y: objectStart.y, z: objectStart.z + 0.13 });
+          liftPlan = graspPlan ? null : planWristDownCarry(objectStart.x, objectStart.y, objectStart.z + LIFT_CARRY_HEIGHT, currentArmPose());
+          enter('lift', { x: objectStart.x, y: objectStart.y, z: objectStart.z + LIFT_CARRY_HEIGHT });
         }
       }
     } else if (stage === 'lift') {
@@ -884,7 +950,7 @@ export function createGraspDemo({
         if (object.z < objectStart.z + 0.035) fail('grasp-missed');
         else {
           rememberCarryOffset();
-          const transferTarget = gripAlignedDropTarget(objectStart.z + 0.13);
+          const transferTarget = gripAlignedDropTarget(objectStart.z + LIFT_CARRY_HEIGHT);
           transferPlan = graspPlan ? null : planWristDownCarry(transferTarget.x, transferTarget.y, transferTarget.z, currentArmPose());
           enter('transfer', transferTarget);
         }

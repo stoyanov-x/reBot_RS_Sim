@@ -13,6 +13,18 @@
     <exclude body1="link5" body2="gripper_left"/>
     <exclude body1="gripper_left" body2="gripper_right"/>
     <exclude body1="gripper_left" body2="gripper_end"/>
+    <!-- The jaw meshes include the servo housing, which sweeps into the wrist
+         links when the jaw opens. These are rigid neighbours, not pinch
+         contacts, so they are excluded. -->
+    <exclude body1="gripper_left" body2="link4"/>
+    <exclude body1="gripper_left" body2="link5"/>
+    <exclude body1="gripper_right" body2="link4"/>
+    <exclude body1="gripper_right" body2="link5"/>
+    <!-- The wrist-yaw housing folds back against the forearm at high wrist
+         flex; the STL collision meshes overlap a few mm there (the URDF allows
+         full +-pi flex), so exclude the housing-to-forearm sweep. -->
+    <exclude body1="link3" body2="link4"/>
+    <exclude body1="link3" body2="link5"/>
   </contact>
 
   <statistic center="0.30 0 0.16" extent="0.6"/>
@@ -42,62 +54,64 @@
     <camera name="overhead_rgb" mode="fixed" pos="0.30 0 0.85" xyaxes="1 0 0 0 1 0" fovy="70"/>
     <geom name="floor" type="plane" pos="0 0 -0.30" size="1 1 0.04" material="am_ground" friction="1.2 0.01 0.001"/>
 
-    <!-- table in front of the arm; top at z = 0.08 -->
-    <body name="task_table" pos="0.30 0 0.03">
+    <!-- table in front of the arm; top at z = 0.05, within the arm's
+         torque-feasible fingers-down grasp zone (the arm is mounted above it) -->
+    <body name="task_table" pos="0.30 0 0.00">
       <geom name="task_table_geom" type="box" size="0.12 0.30 0.05" material="am_table"
             friction="1.8 0.02 0.002" solref="0.003 1" solimp="0.98 0.995 0.0005"/>
     </body>
 
-    <!-- storage zones: one per item, laid out across the table -->
-    <geom name="red_zone_n" type="box" pos="0.335 -0.145 0.082" size="0.030 0.002 0.001"
+    <!-- storage zones: one per item, laid out across the table, within the
+         arm's reach so the drop is a short horizontal carry -->
+    <geom name="red_zone_n" type="box" pos="0.26 -0.145 0.052" size="0.030 0.002 0.001"
           material="am_zone_red" contype="0" conaffinity="0"/>
-    <geom name="red_zone_s" type="box" pos="0.335 -0.095 0.082" size="0.030 0.002 0.001"
+    <geom name="red_zone_s" type="box" pos="0.26 -0.095 0.052" size="0.030 0.002 0.001"
           material="am_zone_red" contype="0" conaffinity="0"/>
-    <geom name="red_zone_e" type="box" pos="0.363 -0.120 0.082" size="0.002 0.030 0.001"
+    <geom name="red_zone_e" type="box" pos="0.288 -0.120 0.052" size="0.002 0.030 0.001"
           material="am_zone_red" contype="0" conaffinity="0"/>
-    <geom name="red_zone_w" type="box" pos="0.307 -0.120 0.082" size="0.002 0.030 0.001"
+    <geom name="red_zone_w" type="box" pos="0.232 -0.120 0.052" size="0.002 0.030 0.001"
           material="am_zone_red" contype="0" conaffinity="0"/>
 
-    <geom name="blue_zone_n" type="box" pos="0.335 -0.025 0.082" size="0.030 0.002 0.001"
+    <geom name="blue_zone_n" type="box" pos="0.26 -0.025 0.052" size="0.030 0.002 0.001"
           material="am_zone_blue" contype="0" conaffinity="0"/>
-    <geom name="blue_zone_s" type="box" pos="0.335 0.025 0.082" size="0.030 0.002 0.001"
+    <geom name="blue_zone_s" type="box" pos="0.26 0.025 0.052" size="0.030 0.002 0.001"
           material="am_zone_blue" contype="0" conaffinity="0"/>
-    <geom name="blue_zone_e" type="box" pos="0.363 0.000 0.082" size="0.002 0.030 0.001"
+    <geom name="blue_zone_e" type="box" pos="0.288 0.000 0.052" size="0.002 0.030 0.001"
           material="am_zone_blue" contype="0" conaffinity="0"/>
-    <geom name="blue_zone_w" type="box" pos="0.307 0.000 0.082" size="0.002 0.030 0.001"
+    <geom name="blue_zone_w" type="box" pos="0.232 0.000 0.052" size="0.002 0.030 0.001"
           material="am_zone_blue" contype="0" conaffinity="0"/>
 
-    <geom name="yellow_zone_n" type="box" pos="0.335 0.095 0.082" size="0.030 0.002 0.001"
+    <geom name="yellow_zone_n" type="box" pos="0.26 0.095 0.052" size="0.030 0.002 0.001"
           material="am_zone_yellow" contype="0" conaffinity="0"/>
-    <geom name="yellow_zone_s" type="box" pos="0.335 0.145 0.082" size="0.030 0.002 0.001"
+    <geom name="yellow_zone_s" type="box" pos="0.26 0.145 0.052" size="0.030 0.002 0.001"
           material="am_zone_yellow" contype="0" conaffinity="0"/>
-    <geom name="yellow_zone_e" type="box" pos="0.363 0.120 0.082" size="0.002 0.030 0.001"
+    <geom name="yellow_zone_e" type="box" pos="0.288 0.120 0.052" size="0.002 0.030 0.001"
           material="am_zone_yellow" contype="0" conaffinity="0"/>
-    <geom name="yellow_zone_w" type="box" pos="0.307 0.120 0.082" size="0.002 0.030 0.001"
+    <geom name="yellow_zone_w" type="box" pos="0.232 0.120 0.052" size="0.002 0.030 0.001"
           material="am_zone_yellow" contype="0" conaffinity="0"/>
 
-    <body name="red_cube" pos="0.23 -0.11 0.100">
+    <body name="red_cube" pos="0.20 -0.10 0.070">
       <freejoint name="red_cube_freejoint"/>
-      <geom name="red_cube_geom" type="box" size="0.020 0.020 0.020"
+      <geom name="red_cube_geom" type="box" size="0.030 0.030 0.020"
             material="am_red" rgba="0.92 0.08 0.06 1" mass="0.06" friction="3.5 0.08 0.01"
             solref="0.002 1" solimp="0.99 0.995 0.0005"/>
     </body>
 
-    <body name="blue_block" pos="0.25 0.02 0.100">
+    <body name="blue_block" pos="0.21 0.00 0.072">
       <freejoint name="blue_block_freejoint"/>
-      <geom name="blue_block_geom" type="box" size="0.022 0.014 0.022"
+      <geom name="blue_block_geom" type="box" size="0.030 0.020 0.022"
             material="am_blue" rgba="0.03 0.42 0.94 1" mass="0.07" friction="3.5 0.08 0.01"
             solref="0.002 1" solimp="0.99 0.995 0.0005"/>
     </body>
 
-    <body name="yellow_cylinder" pos="0.24 0.11 0.100">
+    <body name="yellow_cylinder" pos="0.20 0.10 0.072">
       <freejoint name="yellow_cylinder_freejoint"/>
-      <geom name="yellow_cylinder_geom" type="cylinder" size="0.016 0.022"
+      <geom name="yellow_cylinder_geom" type="cylinder" size="0.025 0.022"
             material="am_yellow" rgba="1.00 0.72 0.04 1" mass="0.055" friction="3.5 0.08 0.01"
             solref="0.002 1" solimp="0.99 0.995 0.0005"/>
     </body>
 
-    <body name="ik_target" mocap="true" pos="0.28 0 0.16">
+    <body name="ik_target" mocap="true" pos="0.28 0 0.13">
       <geom name="ik_target_sphere" type="sphere" size="0.02" material="am_target" contype="0" conaffinity="0"/>
       <site name="ik_target_site" pos="0 0 0" size="0.03" rgba="1 0.55 0.12 0"/>
     </body>

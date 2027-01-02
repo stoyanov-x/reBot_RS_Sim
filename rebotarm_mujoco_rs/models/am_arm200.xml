@@ -1,13 +1,20 @@
 <?xml version="1.0"?>
 <!-- AM-ARM200 (liyiteng/AM-ARM, am-arm200pro URDF) converted to MuJoCo.
-     Deviations from the raw URDF:
+     Joint axes and link orientations follow the URDF (cross-checked against
+     urdf2mjcf). Two deliberate deviations from the raw URDF:
+
      - base_link is rotated +90 deg about Z (quat 0.707107 0 0 0.707107) so the
        arm reaches along +X like the rest of this fork's scenes; the URDF has it
        along -Y.
-     - gripper_right (the moving jaw) is oriented 180 deg about Y (quat 0 0 1 0)
-       so the two fingers oppose; the URDF rpy leaves them perpendicular and
-       therefore unable to pinch. Finger pad geoms and the exact closed gap are
-       still to be tuned.
+
+     - The gripper. The URDF's `left_gripper` joint is the SERVO axis, which lies
+       parallel to the finger (the real AM-ARM200 drives the jaw through a
+       4-bar linkage the URDF does not model). Driving that axis directly just
+       spins the finger. Here joint7 is instead the finger hinge: gripper_right
+       keeps the URDF rpy orientation (quat 0 0 0.707107 -0.707107) and joint7
+       rotates about +X so the two prongs pinch together. joint7 = 0 is open,
+       ~0.8 rad is closed (measured from the meshes). Pad geoms and the exact
+       closed gap are tuned in grasp-demo.js.
 -->
 <mujoco model="am_arm200">
   <compiler angle="radian" meshdir="meshes/"/>
@@ -37,7 +44,10 @@
     </default>
   </default>
   <worldbody>
-    <body name="base_link" quat="0.707107 0 0 0.707107">
+    <!-- The arm is mounted above the work surface (the table top sits at z=0 in
+         the scene), so the wrist-down grasp is the natural hanging pose instead
+         of a near-horizontal reach the STS3215 wrist cannot hold. -->
+    <body name="base_link" pos="0 0 0.25" quat="0.707107 0 0 0.707107">
       <geom type="mesh" mesh="left_Base" class="visual"/>
       <geom type="mesh" mesh="left_Base" class="collision"/>
       <inertial pos="0 0 0" mass="0.337097990349248" diaginertia="0.000303853452182546 0.000403928168295908 0.000562018961870091"/>
@@ -72,8 +82,8 @@
                   <geom type="mesh" mesh="left_Fixed_Jaw" class="collision"/>
                   <inertial pos="0 0 0" mass="0.0820209259289823" diaginertia="5.46968854593741E-05 5.64802134373342E-05 3.02312706629824E-05"/>
                   <body name="gripper_end" pos="0 -0.05 0"><inertial pos="0 0 0" mass="0.0001" diaginertia="1e-8 1e-8 1e-8"/></body>
-                  <body name="gripper_right" pos="0.0202144 0.00330632 0.0216142" quat="0 0 1 0">
-                    <joint name="joint7" axis="0 0 1" range="-3.14 3.14"/>
+                  <body name="gripper_right" pos="0.0202144 0.00330632 0.0216142" quat="0 0 0.707107 -0.707107">
+                    <joint name="joint7" axis="1 0 0" range="-3.14 3.14"/>
                     <geom type="mesh" mesh="left_Moving_Jaw" class="visual"/>
                     <geom type="mesh" mesh="left_Moving_Jaw" class="collision"/>
                     <inertial pos="0 0 0" mass="0.0288040630212379" diaginertia="2.05481922687796E-05 5.96002371208446E-06 1.58458054447954E-05"/>
@@ -90,9 +100,9 @@
     <motor name="joint1_motor" joint="joint1" ctrlrange="-9 9" gear="1"/>
     <motor name="joint2_motor" joint="joint2" ctrlrange="-9 9" gear="1"/>
     <motor name="joint3_motor" joint="joint3" ctrlrange="-9 9" gear="1"/>
-    <motor name="joint4_motor" joint="joint4" ctrlrange="-9 9" gear="1"/>
-    <motor name="joint5_motor" joint="joint5" ctrlrange="-9 9" gear="1"/>
-    <motor name="joint6_motor" joint="joint6" ctrlrange="-9 9" gear="1"/>
+    <motor name="joint4_motor" joint="joint4" ctrlrange="-3.5 3.5" gear="1"/>
+    <motor name="joint5_motor" joint="joint5" ctrlrange="-3.5 3.5" gear="1"/>
+    <motor name="joint6_motor" joint="joint6" ctrlrange="-3.5 3.5" gear="1"/>
     <motor name="joint7_motor" joint="joint7" ctrlrange="-3.5 3.5" gear="1"/>
   </actuator>
   <contact>

@@ -1,37 +1,68 @@
-# FORK.md — SO-ARM100 port of the reBot RS web sim
+# FORK.md — AM-ARM200 port of the reBot RS web sim
 
 This fork of `Yang-Ci/reBot_RS_Sim` retargets the browser MuJoCo simulator
 (`web_mujoco/`) from the reBot B601-RS (6 arm joints + slide gripper) to the
-**SO-ARM100** (5 arm joints + jaw hinge).
+**AM-ARM200** (6 arm joints + jaw hinge).
 
-## What changed
+The AM-ARM200 is not the SO-ARM100: it is 6+1 DoF, ~1 kg, ~52 cm reach,
+3× STS3095 (joints 1-3) + 4× STS3215 (joints 4-6 + jaw), Apache-2.0. The
+SO-ARM100/SO-ARM101 menagerie models are a different, 5+1-DoF arm.
+
+## Model
+
+- `rebotarm_mujoco_rs/models/am_arm200.xml` — the arm, converted from the
+  `liyiteng/AM-ARM` `am-arm200pro` URDF. Link positions, orientations and
+  joint axes follow the URDF (cross-checked against `urdf2mjcf`).
+- `rebotarm_mujoco_rs/models/am200_grasp_scene.xml` — table, three objects and
+  three storage zones in front of the arm.
+- Meshes are `meshes/left_*.STL`, copied from the URDF package.
+
+### Deviations from the raw URDF
+
+| deviation | why |
+| --- | --- |
+| `base_link` rotated +90° about Z (`quat 0.707107 0 0 0.707107`) | the URDF faces the arm along -Y; this fork's scenes have it reach +X |
+| `gripper_right` keeps the URDF rpy orientation (`quat 0 0 0.707107 -0.707107`) | the URDF rpy is correct; the earlier 180°-about-Y quat left the fingers unable to oppose |
+| `joint7` axis is `1 0 0` instead of the URDF's `0 0 1` | the URDF's `left_gripper` axis is the **servo** axis, parallel to the finger (the real arm drives the jaw through a 4-bar linkage the URDF does not model); driving it directly spins the finger. `1 0 0` is the finger hinge, so the two prongs pinch |
+
+The gripper closes at roughly `joint7 = -0.8` and opens at positive angles;
+`joint7 = 0` is ~43 mm between the prong tips.
+
+### Actuators
+
+`joint1..joint6_motor` are the arm servos, `joint7_motor` the jaw. Torque
+ranges match the hardware: STS3095 (±9 N·m) on joints 1-3, STS3215 (±3.5 N·m)
+on joints 4-6 and the jaw. The PD gains and limits live in
+`rebotarm_mujoco_rs/rebotarm_mujoco_rs/control_config.json`.
+
+## Code changes in `web_mujoco/src`
 
 | area | change |
 | --- | --- |
-| model | added `rebotarm_mujoco_rs/models/so_arm100.xml` (from `mujoco_menagerie/trs_so_arm100`, Apache-2.0) and `so100_grasp_scene.xml`; SO STLs copied into `models/meshes/` |
-| naming | menagerie bodies/joints renamed into the app's vocabulary: `Base→base_link`, `Rotation_Pitch→link1`, `Upper_Arm→link2`, `Lower_Arm→link3`, `Wrist_Pitch_Roll→link4`, `Fixed_Jaw→gripper_left`, `Moving_Jaw→gripper_right`; joints `Rotation…Wrist_Roll → joint1…joint5`, `Jaw → joint7` |
-| actuators | menagerie `<position>` servos replaced by `<motor name="jointN_motor">` (ctrlrange 3.5 N·m, jaw 1.5) so the app's PD loop drives it unchanged |
-| TCP | added a massless `gripper_end` body at the jaw (local `0 -0.0866 0`) so `tcp-ik`/`grasp-demo` find the end effector; the z offset is centred in the jaw span |
-| camera | added `wrist_rgb` on `gripper_left` looking down at the jaws; `overhead_rgb` moved to `(0.23, 0, 0.62)` for the smaller cell |
-| mount | `base_link` carries `quat="0.70710678 0 0 0.70710678"` so the arm faces +X like the original scene |
-| scene | table top at z=0 (the arm base plane), 0.30×0.54 m; three objects sized for the pincher (20×20×32 box, 22×14×32 block, 16×32 cylinder); storage zones at x=0.30 |
-| kinematics | `ARM_JOINTS` is five joints, `GRIPPER_JOINTS` is the jaw only (no `joint_left`/`joint_right`); jaw min is −0.174 so the hinge can pinch past its 18 mm "closed" gap |
-| control config | limits, kp/kd/tauLimit for 5 joints + jaw profile |
-| grasp demo | `OPEN_WIDTH`/`CLOSE_WIDTH` are jaw angles; the descent uses a two-phase wrist-down pose solve (reorient above the object, then drop); lift/transfer/place use a 3-joint carry IK that keeps the fingers pointing down; the grasp target is shifted so the fixed finger clears the object and the moving finger presses it shut |
+| model | `model-variants.js` and `load-model.js` point at `am200_grasp_scene.xml` |
+| kinematics | `kinematics.js` declares six arm joints + `joint7` |
+| control | `pd-control.js` drives the six arm motors + jaw from `control_config.json` |
+| grasp | `grasp-demo.js` plans a torque-feasible wrist-down pose above the object, hovers, then drops (`planWristDownMove` + a settle check); `OPEN_WIDTH`/`CLOSE_WIDTH` are jaw angles for the hinge |
+| descent | the fingers run along the gripper's -Y, so `grasp-descent.js` points them down with `DOWN` about the world X axis |
+| scene | the arm is mounted above the work surface (`base_link pos="0 0 0.25"`), the table/objects sit in its torque-feasible reach, and the jaw–wrist and wrist–forearm self-collisions are excluded |
 
-## Removed
+The other six scenes and their modules were dropped from `model-variants.js`;
+they are unreachable from the UI.
 
-The other six scenes and their assets were dropped from `model-variants.js`
-(dual arm, rail-tea, AGV, campus, pingpong, stacking). The modules still exist
-in `src/` but are no longer reachable from the UI.
+## Open items
 
-## Known open item
-
-**Put away** (one-click grasp) completes for all three objects. **Stack** works
-but is intermittent: the SO-ARM100 jaw is an asymmetric hinge (the fixed finger
-sits 9 mm off the TCP) with an 18 mm minimum opening, so the pinch on a 20 mm
-box is marginal over the long carry from the red object to the stack target.
-The manual sim (sliders, TCP drag, both camera feeds, object editing) works.
+- **The grasp still does not complete headlessly.** The geometry, gripper and
+  scene are correct, but the arm is a pendulum under these servo torques: at
+  the extended reach the wrist flex a vertical grasp needs is past the arm's
+  mechanical stop (the wrist-yaw housing folds into the forearm, which the
+  scene now excludes), and the position controller reaches a limit cycle that
+  stops it settling inside the grasp tolerance. The demo gets to the
+  approach/hover stage; the reliable fix is a grasp pose the wrist can hold
+  (finger-forward grip) or a stiffer wrist, not more gain tuning.
+- The jaw has no explicit pad geoms; contact comes from the jaw collision
+  meshes. Adding `fixed_jaw_pad_*` / `moving_jaw_pad_*` boxes would make the
+  pinch contact more robust.
+- `scripts/smoke-load.mjs` still compiles the RS scene, not the AM-ARM200 one.
 
 ## Run
 
@@ -40,3 +71,14 @@ cd web_mujoco
 npm install
 npm run dev      # http://127.0.0.1:5173/
 ```
+
+Headless checks (Node, no browser):
+
+```sh
+node scripts/compile-check.mjs        # compiles the scene, exits 0/1
+node scripts/grasp-headless.mjs red   # runs one-click grasp, exits 0 on complete
+```
+
+CI (`.github/workflows/sim.yml`) gates on the compile check and reports the
+three grasp runs.
+

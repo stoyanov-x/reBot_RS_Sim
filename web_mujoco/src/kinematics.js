@@ -23,8 +23,10 @@ export const ARM_JOINTS = [
 }));
 
 // The jaw is a hinge, not a parallel slide: joint7 is its angle in radians.
+// The AM-ARM200 jaw is open at 0 and pinches as the angle goes negative
+// (measured from the meshes); the useful range is ~-0.8 (closed) .. 0.5 (open).
 export const GRIPPER_JOINTS = [
-  { name: 'joint7', label: 'gripper', min: -0.174, max: 1.75, home: 0, unit: 'rad', color: '#d4b3ff', column: 'right' }
+  { name: 'joint7', label: 'gripper', min: -0.8, max: 0.5, home: 0, unit: 'rad', color: '#d4b3ff', column: 'right' }
 ];
 
 export function bindJoints(mujoco, model, prefix = '') {
