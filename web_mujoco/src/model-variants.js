@@ -1,14 +1,14 @@
-// One scene: the SO-ARM100 (5 arm joints + jaw). The RS fork carried seven
-// variants (dual arm, rail tea, AGV, campus, ping-pong, stacking); those
+// One scene: the AM-ARM200 (6 arm joints + jaw hinge). The RS fork carried
+// seven variants (dual arm, rail tea, AGV, campus, ping-pong, stacking); those
 // scenes, their meshes and their modules were dropped in this fork.
 const arm = Object.freeze({
   id: 'arm',
-  sceneXml: 'so100_grasp_scene.xml',
+  sceneXml: 'am200_grasp_scene.xml',
   labelKey: 'variant.arm',
   hasAgv: false,
   view: Object.freeze({
-    position: [0.62, -0.70, 0.50],
-    target: [0.24, 0, 0.14],
+    position: [0.85, -0.85, 0.60],
+    target: [0.30, 0, 0.16],
     far: 20
   })
 });

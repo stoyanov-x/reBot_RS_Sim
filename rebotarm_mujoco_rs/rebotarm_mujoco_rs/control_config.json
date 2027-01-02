@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "units": {"length": "m", "angle": "rad", "time": "s", "torque": "N*m", "force": "N"},
-  "_note": "SO-ARM100: 5 arm joints + jaw hinge (6 DoF total). Limits and forceranges are the menagerie so_arm100.xml values (STS3215, forcerange 3.5 N*m).",
-  "jointLimits": [[-1.92, 1.92], [-3.32, 0.174], [-0.174, 3.14], [-1.66, 1.66], [-2.79, 2.79]],
-  "arm": {"kp": [40, 55, 55, 25, 18], "kd": [4, 5, 5, 2.5, 1.8], "tauLimit": [3.5, 3.5, 3.5, 3.5, 3.5]},
+  "_note": "AM-ARM200: 6 arm joints + jaw hinge (7 DoF total). Joints 1-3 are STS3095 (tauLimit 9 N*m), joints 4-6 and the jaw are STS3215 (3.5 N*m). Limits from the am-arm200pro URDF (SolidWorks export: +-3.14 rad on every joint).",
+  "jointLimits": [[-3.14, 3.14], [-3.14, 3.14], [-3.14, 3.14], [-3.14, 3.14], [-3.14, 3.14], [-3.14, 3.14]],
+  "arm": {"kp": [80, 90, 90, 50, 35, 30], "kd": [6, 8, 8, 4, 3, 2.5], "tauLimit": [9, 9, 9, 3.5, 3.5, 3.5]},
   "gripperProfiles": {
     "web": {"kp": 18, "kd": 1.8, "tauLimit": 1.5},
     "ros": {"kp": 18, "kd": 1.8, "tauLimit": 1.5},

@@ -5,39 +5,41 @@ import { MAX_GRASP_FRAME_AGE_MS, validateGraspReobservation } from './grasp-reob
 import { createPosePlanner } from './pose-ik.js';
 import { motionBlend } from './motion-safety.js';
 
-// SO-ARM100 has five arm joints, so the demo uses the position-only IK path
-// (moveStep) rather than the 6-DoF pose planner: no graspYawPeriod here.
+// AM-ARM200 has six arm joints, so the demo routes through the 6-DoF pose
+// planner (planGraspDescent / planGraspPlacement) rather than the position-only
+// IK path. Boxes declare a yaw period so the jaw axis snaps to a face normal;
+// the cylinder has no preferred yaw.
 export const VISION_TARGETS = [
-  { id: 'red', body: 'red_cube', labelKey: 'vision.red', color: '#ef5260', graspHalfWidth: 0.010 },
-  { id: 'blue', body: 'blue_block', labelKey: 'vision.blue', color: '#45aef2', graspHalfWidth: 0.007 },
-  { id: 'yellow', body: 'yellow_cylinder', labelKey: 'vision.yellow', color: '#e6d957', graspHalfWidth: 0.008 }
+  { id: 'red', body: 'red_cube', labelKey: 'vision.red', color: '#ef5260', graspHalfWidth: 0.020, graspYawPeriod: Math.PI / 2 },
+  { id: 'blue', body: 'blue_block', labelKey: 'vision.blue', color: '#45aef2', graspHalfWidth: 0.022, graspYawPeriod: Math.PI / 2 },
+  { id: 'yellow', body: 'yellow_cylinder', labelKey: 'vision.yellow', color: '#e6d957', graspHalfWidth: 0.016 }
 ];
 
 export const STORAGE_ZONES = {
-  red: { x: 0.30, y: -0.13, z: 0.016 },
-  blue: { x: 0.30, y: 0.00, z: 0.016 },
-  yellow: { x: 0.30, y: 0.13, z: 0.016 }
+  red: { x: 0.335, y: -0.120, z: 0.10 },
+  blue: { x: 0.335, y: 0.00, z: 0.102 },
+  yellow: { x: 0.335, y: 0.120, z: 0.102 }
 };
 
 export const STACK_TARGETS = {
-  blue: { x: 0.20, y: 0.18, z: 0.016 },
-  red: { x: 0.20, y: 0.18, z: 0.048 },
-  yellow: { x: 0.20, y: 0.176, z: 0.080 }
+  blue: { x: 0.28, y: 0.16, z: 0.102 },
+  red: { x: 0.28, y: 0.16, z: 0.144 },
+  yellow: { x: 0.28, y: 0.16, z: 0.186 }
 };
 
-// The SO-ARM100 jaw is a hinge: open is an angle, closed is 0 rad.
+// The AM-ARM200 jaw is a hinge: open is an angle, closed is 0 rad.
 const OPEN_WIDTH = 0.6;
-// The SO jaw at 0 rad still leaves an 18 mm fingertip gap; a firm pinch needs a
-// negative angle (menagerie range -0.174..1.75).
+// The jaw at 0 rad still leaves a fingertip gap; a firm pinch needs a negative
+// angle (menagerie-style hinge, tuned for the AM-ARM200 gripper).
 const CLOSE_WIDTH = -0.15;
-// The fixed finger sits 9 mm from the TCP along the opening axis, so the grasp
-// target is shifted to land that finger on the object's near face.
+// The fixed finger sits a few mm from the TCP along the opening axis, so the
+// grasp target is shifted to land that finger on the object's near face.
 const FIXED_FINGER_OFFSET = 0.009;
 // Extra gap so the fixed finger clears the object during the descent; the moving
 // finger then presses the object across this gap when the jaw closes.
 const DESCENT_CLEARANCE = 0.004;
-// Keep the fingertips above the table during the descent (they sit 15 mm below
-// the TCP). Grip high enough that the fingers wrap the object's middle, not its
+// Keep the fingertips above the table during the descent (they sit below the
+// TCP). Grip high enough that the fingers wrap the object's middle, not its
 // bottom edge, so the pinch stays stable while the arm moves horizontally.
 const GRASP_TIP_CLEARANCE = 0.015;
 const GRASP_HEIGHT_ABOVE_CENTRE = 0.005;
@@ -52,18 +54,20 @@ const MAX_PLACEMENT_SPEED = 0.035;
 const STACK_RETREAT_CLEARANCE = 0.12;
 const STACK_DEPART_OFFSET = { x: -0.05, y: -0.08 };
 const STACK_READY_POSE = {
-  joint1: 0.5736,
-  joint2: -1.8674,
-  joint3: 1.5485,
-  joint4: 1.66,
-  joint5: 0.1376
+  joint1: 0,
+  joint2: -0.6,
+  joint3: 0.8,
+  joint4: 0.8,
+  joint5: 0,
+  joint6: 0
 };
 const GRASP_REST_POSE = {
   joint1: 0,
-  joint2: -1.7773,
-  joint3: 1.4586,
-  joint4: 1.66,
-  joint5: 0.0967
+  joint2: -0.8,
+  joint3: 1.0,
+  joint4: 0.4,
+  joint5: 0,
+  joint6: 0
 };
 const REST_JOINT_SPEED = 1.6;
 const PREGRASP_PREPARE_TIMEOUT = 2.4;
@@ -776,33 +780,17 @@ export function createGraspDemo({
       y: objectStart.y,
       z: Math.max(objectStart.z + GRASP_HEIGHT_ABOVE_CENTRE, GRASP_TIP_CLEARANCE)
     };
-    let target = { ...baseTarget };
-    if (selected().graspYawPeriod !== undefined) {
-      const bearing = Math.atan2(target.y - (workspaceOffset.y || 0), target.x - (workspaceOffset.x || 0));
-      const dropBearing = Math.atan2(dropTarget.y - (workspaceOffset.y || 0), dropTarget.x - (workspaceOffset.x || 0));
-      graspPlan = planGraspDescent({
-        mujoco, model, data, joints, ik, startAngles: currentArmPose(), object: selected(), target, bearing,
-        drop: dropTarget, dropBearing, observation: pickupObservation
-      });
-      if (!graspPlan) { fail('grasp-pose-unreachable'); return; }
-    } else {
-      // SO-ARM100 path: the jaw is asymmetric (the fixed finger sits a few mm
-      // from the TCP). Solve a wrist-down pose first, measure the opening axis
-      // at that pose, then shift the grasp so the fixed finger clears the
-      // object's near face and the moving finger presses the far face shut.
-      const halfWidth = selected().graspHalfWidth ?? 0;
-      const shift = halfWidth + DESCENT_CLEARANCE - FIXED_FINGER_OFFSET;
-      const probe = planWristDownMove(baseTarget.x, baseTarget.y, baseTarget.z, currentArmPose());
-      const axis = probe ? jawOpeningAxisFor(probe.reorient) : null;
-      if (axis) {
-        target = {
-          x: baseTarget.x - axis.x * shift,
-          y: baseTarget.y - axis.y * shift,
-          z: baseTarget.z - axis.z * shift
-        };
-      }
-      descentPlan = planWristDownMove(target.x, target.y, target.z, currentArmPose());
-    }
+    const target = { ...baseTarget };
+    // Six arm joints: every object goes through the 6-DoF pose planner. A box
+    // snaps the jaw to a face normal via graspYawPeriod; a cylinder without a
+    // period is left free to yaw (handled inside planGraspDescent).
+    const bearing = Math.atan2(target.y - (workspaceOffset.y || 0), target.x - (workspaceOffset.x || 0));
+    const dropBearing = Math.atan2(dropTarget.y - (workspaceOffset.y || 0), dropTarget.x - (workspaceOffset.x || 0));
+    graspPlan = planGraspDescent({
+      mujoco, model, data, joints, ik, startAngles: currentArmPose(), object: selected(), target, bearing,
+      drop: dropTarget, dropBearing, observation: pickupObservation
+    });
+    if (!graspPlan) { fail('grasp-pose-unreachable'); return; }
     enter('descend', target);
   }
 
@@ -878,7 +866,9 @@ export function createGraspDemo({
       if ((elapsed > 0.4 && pinching) || elapsed > 1.5) {
         if (graspPlan && !objectHasGripContact(true)) fail('grasp-missed');
         else {
-          liftPlan = planWristDownCarry(objectStart.x, objectStart.y, objectStart.z + 0.13, currentArmPose());
+          // The 6-DoF path lifts via graspPlan.ascent; the position-only path
+          // (no graspPlan) lifts via the wrist-down carry IK.
+          liftPlan = graspPlan ? null : planWristDownCarry(objectStart.x, objectStart.y, objectStart.z + 0.13, currentArmPose());
           enter('lift', { x: objectStart.x, y: objectStart.y, z: objectStart.z + 0.13 });
         }
       }
@@ -895,7 +885,7 @@ export function createGraspDemo({
         else {
           rememberCarryOffset();
           const transferTarget = gripAlignedDropTarget(objectStart.z + 0.13);
-          transferPlan = planWristDownCarry(transferTarget.x, transferTarget.y, transferTarget.z, currentArmPose());
+          transferPlan = graspPlan ? null : planWristDownCarry(transferTarget.x, transferTarget.y, transferTarget.z, currentArmPose());
           enter('transfer', transferTarget);
         }
       } else if (timedOut()) fail('lift-timeout');

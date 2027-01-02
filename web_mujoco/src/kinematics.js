@@ -1,14 +1,21 @@
 import { CONTROL_CONFIG } from './control-config.js';
 
-// SO-ARM100 (the AM-ARM200 geometry): five arm joints + one jaw hinge.
-// Limits come from the menagerie model (so_arm100.xml) and are mirrored in
-// control_config.json so the PD loop and the sliders share one source.
+// AM-ARM200: six arm joints + one jaw hinge (7 DoF total).
+//   joint1 shoulder_pan   (STS3095)  rotates about vertical
+//   joint2 shoulder_lift  (STS3095)  pitches the upper arm
+//   joint3 elbow_flex     (STS3095)  bends the elbow
+//   joint4 wrist_flex     (STS3215)  pitches the wrist
+//   joint5 wrist_yaw      (STS3215)  yaws the wrist
+//   joint6 wrist_roll     (STS3215)  rolls the wrist
+// Limits are mirrored in control_config.json so the PD loop and the sliders
+// share one source.
 export const ARM_JOINTS = [
   { name: 'joint1', label: 'J1', home: 0, unit: 'rad', color: '#5ee0ff', column: 'left' },
-  { name: 'joint2', label: 'J2', home: -1.57, unit: 'rad', color: '#8fd7c1', column: 'left' },
-  { name: 'joint3', label: 'J3', home: 1.57, unit: 'rad', color: '#f5d76e', column: 'left' },
-  { name: 'joint4', label: 'J4', home: 1.57, unit: 'rad', color: '#ff9f5a', column: 'right' },
-  { name: 'joint5', label: 'J5', home: -1.57, unit: 'rad', color: '#ff7ab6', column: 'right' }
+  { name: 'joint2', label: 'J2', home: -0.8, unit: 'rad', color: '#8fd7c1', column: 'left' },
+  { name: 'joint3', label: 'J3', home: 1.0, unit: 'rad', color: '#f5d76e', column: 'left' },
+  { name: 'joint4', label: 'J4', home: 0.4, unit: 'rad', color: '#ff9f5a', column: 'left' },
+  { name: 'joint5', label: 'J5', home: 0, unit: 'rad', color: '#ff7ab6', column: 'right' },
+  { name: 'joint6', label: 'J6', home: 0, unit: 'rad', color: '#ffb3e0', column: 'right' }
 ].map((joint, index) => ({
   ...joint,
   min: CONTROL_CONFIG.jointLimits[index][0],
